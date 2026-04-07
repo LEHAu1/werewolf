@@ -1,0 +1,21 @@
+{
+  "name": "masoi-server",
+  "version": "1.0.0",
+  "description": "Ma Sói Realtime Game Server",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "install:all": "npm install && cd client && npm install",
+    "dev:client": "cd client && npm run dev",
+    "build:client": "cd client && npm run build"
+  },
+  "keywords": ["websocket", "game", "werewolf"],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "socket.io": "^4.8.3"
+  }
+}

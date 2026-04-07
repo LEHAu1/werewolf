@@ -1,0 +1,265 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Phase Transition Animations — Night ↔ Day
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ─── Phase Overlay ───────────────────────────────────────────────────── */
+.phase-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 24px;
+  animation: overlay-enter 0.5s ease forwards;
+}
+
+.phase-overlay.night {
+  background: radial-gradient(ellipse at center, #0a0015 0%, #000005 100%);
+}
+
+.phase-overlay.day {
+  background: radial-gradient(ellipse at center, #1a0a00 0%, #050508 100%);
+}
+
+.phase-overlay.exiting {
+  animation: overlay-exit 0.5s ease forwards;
+}
+
+@keyframes overlay-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes overlay-exit {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* ─── Phase Icon ──────────────────────────────────────────────────────── */
+.phase-icon {
+  font-size: 5rem;
+  animation: phase-icon-bounce 0.6s ease 0.3s both;
+  filter: drop-shadow(0 0 30px rgba(168,85,247,0.5));
+}
+
+.phase-overlay.day .phase-icon {
+  filter: drop-shadow(0 0 30px rgba(245,158,11,0.6));
+}
+
+@keyframes phase-icon-bounce {
+  from {
+    opacity: 0;
+    transform: scale(0.5) translateY(30px);
+  }
+  60% {
+    transform: scale(1.15) translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* ─── Phase Title ─────────────────────────────────────────────────────── */
+.phase-title {
+  font-family: 'Cinzel', serif;
+  font-size: clamp(2rem, 8vw, 3.5rem);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-align: center;
+  animation: phase-title-enter 0.6s ease 0.5s both;
+}
+
+.phase-overlay.night .phase-title {
+  color: #e2c8ff;
+  text-shadow: 0 0 40px rgba(168,85,247,0.8), 0 0 80px rgba(168,85,247,0.4);
+}
+
+.phase-overlay.day .phase-title {
+  color: #fef3c7;
+  text-shadow: 0 0 40px rgba(245,158,11,0.8), 0 0 80px rgba(245,158,11,0.4);
+}
+
+@keyframes phase-title-enter {
+  from {
+    opacity: 0;
+    letter-spacing: 0.3em;
+  }
+  to {
+    opacity: 1;
+    letter-spacing: 0.1em;
+  }
+}
+
+/* ─── Phase Subtitle ──────────────────────────────────────────────────── */
+.phase-subtitle {
+  font-size: 1rem;
+  color: rgba(255,255,255,0.5);
+  animation: fade-in 0.5s ease 0.8s both;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ─── Stars Particles (Night only) ───────────────────────────────────── */
+.stars-particle {
+  position: absolute;
+  border-radius: 50%;
+  background: white;
+  animation: twinkle var(--dur) ease-in-out infinite;
+  opacity: 0;
+}
+
+@keyframes twinkle {
+  0%, 100% { opacity: 0; transform: scale(0.5); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+/* ─── Sun Rays (Day only) ─────────────────────────────────────────────── */
+.sun-glow {
+  position: absolute;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(245,158,11,0.3) 0%, transparent 70%);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  animation: sun-pulse 2s ease-in-out infinite;
+}
+
+@keyframes sun-pulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.7; }
+  50% { transform: translate(-50%, -50%) scale(1.3); opacity: 1; }
+}
+
+/* ─── Death Announcement ─────────────────────────────────────────────── */
+.death-announcement {
+  animation: death-enter 0.5s ease both;
+  padding: 16px 24px;
+  border-radius: 12px;
+  border-left: 4px solid #ef4444;
+  background: rgba(239,68,68,0.1);
+  backdrop-filter: blur(10px);
+}
+
+@keyframes death-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* ─── Vote Progress Bar ──────────────────────────────────────────────── */
+.vote-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, #7c3aed, #a855f7);
+  transition: width 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ─── Player Card Hover ──────────────────────────────────────────────── */
+.player-card {
+  transition: all var(--t-normal);
+  cursor: default;
+}
+
+.player-card.clickable {
+  cursor: pointer;
+}
+
+.player-card.clickable:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 25px rgba(168,85,247,0.2);
+  border-color: rgba(168,85,247,0.4);
+}
+
+.player-card.selected {
+  border-color: var(--clr-primary);
+  background: rgba(168,85,247,0.1);
+  box-shadow: 0 0 20px rgba(168,85,247,0.3);
+}
+
+.player-card.targeted-wolf.selected {
+  border-color: var(--clr-danger);
+  background: rgba(239,68,68,0.1);
+  box-shadow: 0 0 20px rgba(239,68,68,0.3);
+}
+
+.player-card.dead {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* ─── Chat Message Animations ────────────────────────────────────────── */
+.chat-message {
+  animation: msg-enter 0.25s ease both;
+}
+
+@keyframes msg-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ─── Role Card Reveal ───────────────────────────────────────────────── */
+.role-reveal {
+  animation: role-reveal 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes role-reveal {
+  from {
+    opacity: 0;
+    transform: rotateY(90deg) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: rotateY(0) scale(1);
+  }
+}
+
+/* ─── Shake (error) ──────────────────────────────────────────────────── */
+.shake {
+  animation: shake 0.4s ease;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
+/* ─── Timer Ring ─────────────────────────────────────────────────────── */
+.timer-ring {
+  animation: timer-pulse 1s ease-in-out infinite;
+}
+
+@keyframes timer-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+.timer-urgent {
+  animation: timer-urgent 0.5s ease-in-out infinite;
+  color: var(--clr-danger);
+}
+
+@keyframes timer-urgent {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
