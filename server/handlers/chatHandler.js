@@ -120,10 +120,8 @@ function broadcastMessage(io, room, message, channel) {
       break;
 
     case CHAT_CHANNELS.LOVER:
-      // Only the 2 lovers see lover chat
-      room.lovers.forEach((loverId) => {
-        io.to(loverId).emit(EVENTS.NEW_MESSAGE, message);
-      });
+      // Only the 2 lovers see lover chat — using dedicated socket room
+      io.to(`lover:${room.id}`).emit(EVENTS.NEW_MESSAGE, message);
       break;
 
     case CHAT_CHANNELS.GHOST:

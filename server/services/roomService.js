@@ -17,7 +17,6 @@ const rooms = new Map();
  */
 function createRoom(hostSocketId, config) {
   let roomId;
-  // Ensure unique ID
   do {
     roomId = generateRoomId();
   } while (rooms.has(roomId));
@@ -27,27 +26,56 @@ function createRoom(hostSocketId, config) {
     name: config.roomName || `Phòng ${roomId}`,
     hostId: hostSocketId,
     maxPlayers: Math.min(config.maxPlayers || 8, 20),
-    configuredRoles: config.roles || [], // Roles chosen by host
+    configuredRoles: config.roles || [],
     players: [],
+    // State Machine
     phase: PHASES.WAITING,
-    round: 0,
-
-    // Night action tracking
-    nightActions: {
-      wolfVotes: {},    // { voterId: targetId }
-      wolfTarget: null, // resolved target
-      seerChecked: false,
-      witchSaved: false,  // used save potion
-      witchKilled: false, // used kill potion
-      witchKillTarget: null,
-      guardProtected: null,
-      cupidDone: false,
+    subPhase: null, // cụ thể lượt của ai (night_wolf, day_discussion...)
+    endsAt: null,   // timestamp kết thúc phase
+    actionQueue: [], // lưu trữ actions ban đêm để xử lý tập trung
+    
+    // Configurable durations (ms)
+    config: {
+      durations: {
+        [PHASES.NIGHT_CUPID]: 20000,
+        [PHASES.NIGHT_MAD_SCIENTIST]: 20000,
+        [PHASES.NIGHT_WOLF]: 30000,
+        [PHASES.NIGHT_SEER]: 20000,
+        [PHASES.NIGHT_GUARD]: 20000,
+        [PHASES.NIGHT_WITCH]: 30000,
+        [PHASES.NIGHT_WOLF_CURSE]: 20000,
+        [PHASES.DAY_ANNOUNCE]: 10000,
+        [PHASES.DAY_DISCUSSION]: 120000,
+        [PHASES.DAY_VOTING]: 45000,
+        [PHASES.DAY_MAYOR_VOTING]: 30000, // Thêm duration cho bầu Mayor
+      }
     },
 
-    lovers: [],  // [playerId, playerId]
+    // Night action tracking (Legacy compatibility & persistent storage)
+    nightActions: {
+      wolfVotes: {},
+      wolfTarget: null,
+      seerChecked: false,
+      witchSaved: false,
+      witchKilled: false,
+      witchKillTarget: null,
+      witchActedThisNight: false,
+      witchTurnSent: false,
+      guardProtected: null,
+      guardLastProtected: null,
+      cupidDone: false,
+      madScientistDone: false,
+      madScientistSwap: null,
+      wolfCurseDone: false,
+      wolfCurseTarget: null,
+    },
 
-    // Day vote tracking
-    dayVotes: {}, // { voterId: targetId }
+    lovers: [],
+    chiefId: null,
+    angelWon: false,
+    dayVotes: {},
+    mayorVotes: {},
+    hunterPending: null,
 
     chats: {
       [CHAT_CHANNELS.PUBLIC]: [],
@@ -56,9 +84,7 @@ function createRoom(hostSocketId, config) {
       [CHAT_CHANNELS.GHOST]: [],
     },
 
-    // Timer references (so they can be cleared)
     timers: {},
-
     createdAt: Date.now(),
   };
 
@@ -66,28 +92,16 @@ function createRoom(hostSocketId, config) {
   return { roomId, room };
 }
 
-/**
- * Get a room by ID
- * @param {string} roomId
- * @returns {Room|undefined}
- */
 function getRoom(roomId) {
   return rooms.get(roomId);
 }
 
-/**
- * Add player to room
- * @param {string} roomId
- * @param {{ id: string, name: string }} playerData
- * @returns {{ success: boolean, error?: string }}
- */
 function addPlayer(roomId, playerData) {
   const room = rooms.get(roomId);
   if (!room) return { success: false, error: 'Phòng không tồn tại' };
   if (room.phase !== PHASES.WAITING) return { success: false, error: 'Game đã bắt đầu' };
   if (room.players.length >= room.maxPlayers) return { success: false, error: 'Phòng đã đầy' };
 
-  // Check duplicate name
   const nameTaken = room.players.some(
     (p) => p.name.toLowerCase() === playerData.name.toLowerCase()
   );
@@ -99,6 +113,7 @@ function addPlayer(roomId, playerData) {
     role: null,
     alive: true,
     isHost: playerData.id === room.hostId,
+    isMayor: false, // Thêm thuộc tính isMayor
     socketId: playerData.id,
   };
 
@@ -106,61 +121,38 @@ function addPlayer(roomId, playerData) {
   return { success: true, player };
 }
 
-/**
- * Remove player from room
- * @param {string} roomId
- * @param {string} playerId
- */
 function removePlayer(roomId, playerId) {
   const room = rooms.get(roomId);
   if (!room) return;
 
   room.players = room.players.filter((p) => p.id !== playerId);
 
-  // If room is empty, delete it
   if (room.players.length === 0) {
     clearRoomTimers(room);
     rooms.delete(roomId);
     return;
   }
 
-  // If host left and game hasn't started, reassign host
   if (playerId === room.hostId && room.phase === PHASES.WAITING) {
     room.hostId = room.players[0].id;
     room.players[0].isHost = true;
   }
 }
 
-/**
- * Get player in room
- */
 function getPlayer(room, playerId) {
   return room.players.find((p) => p.id === playerId);
 }
 
-/**
- * Get all alive players
- */
 function getAlivePlayers(room) {
   return room.players.filter((p) => p.alive);
 }
 
-/**
- * Update room properties
- * @param {string} roomId
- * @param {object} patch
- */
 function updateRoom(roomId, patch) {
   const room = rooms.get(roomId);
   if (!room) return;
   Object.assign(room, patch);
 }
 
-/**
- * Find room by socket ID (player in it)
- * @param {string} socketId
- * @returns {{ room: Room, player: Player }|null}
- */
 function findPlayerRoom(socketId) {
   for (const room of rooms.values()) {
     const player = room.players.find((p) => p.socketId === socketId);
@@ -169,32 +161,40 @@ function findPlayerRoom(socketId) {
   return null;
 }
 
-/**
- * Clear all timers for a room
- */
 function clearRoomTimers(room) {
-  for (const timer of Object.values(room.timers)) {
-    clearTimeout(timer);
-    clearInterval(timer);
+  for (const [key, timer] of Object.entries(room.timers)) {
+    if (key === 'warnTimeouts' && Array.isArray(timer)) {
+      timer.forEach(clearTimeout);
+    } else {
+      clearTimeout(timer);
+      clearInterval(timer);
+    }
   }
   room.timers = {};
 }
 
-/**
- * Reset night actions for a new round
- */
 function resetNightActions(room) {
+  const prev = room.nightActions;
   room.nightActions = {
     wolfVotes: {},
     wolfTarget: null,
     seerChecked: false,
-    witchSaved: false,
-    witchKilled: false,
+    // Bình cứu/độc: persist chỉ khi đã THỰC SỰ dùng cả game (không phải mỗi đêm)
+    witchSaved:  prev.witchSaved,   // true khi đã dùng bình cứu (mãi mãi)
+    witchKilled: prev.witchKilled,  // true khi đã dùng bình độc (mãi mãi)
     witchKillTarget: null,
+    witchActedThisNight: false,     // BUG-02 FIX: reset mỗi đêm
+    witchTurnSent: false,           // reset để emit witch_turn đêm mới
     guardProtected: null,
-    cupidDone: room.nightActions.cupidDone, // Cupid only acts once
+    guardLastProtected: prev.guardProtected, // nhớ đêm trước để chặn bảo vệ liên tiếp
+    cupidDone: prev.cupidDone,           // persists: Cupid chỉ ghép 1 lần
+    madScientistDone: prev.madScientistDone, // persists: Mad Scientist chỉ swap 1 lần
+    madScientistSwap: null,
+    wolfCurseDone: prev.wolfCurseDone,   // persists: Sói nguyền chỉ dùng 1 lần
+    wolfCurseTarget: null,               // reset mỗi đêm
   };
   room.dayVotes = {};
+  room.mayorVotes = {}; // Reset phiếu bầu Mayor
 }
 
 module.exports = {

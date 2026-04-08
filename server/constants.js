@@ -6,31 +6,53 @@
 // ─── Roles ────────────────────────────────────────────────────────────────────
 const ROLES = {
   WEREWOLF: 'Werewolf',
+  WOLF_CURSE: 'WolfCurse',      // Sói nguyền
   SEER: 'Seer',
   WITCH: 'Witch',
   GUARD: 'Guard',
   CUPID: 'Cupid',
   HUNTER: 'Hunter',
   VILLAGER: 'Villager',
+  MAD_SCIENTIST: 'MadScientist',
+  VILLAGE_CHIEF: 'VillageChief',
+  ANGEL: 'Angel',               // Thiên sứ — phe thứ 3
 };
 
 // Which roles are "wolf team" for win condition checking
-const WOLF_ROLES = new Set([ROLES.WEREWOLF]);
+const WOLF_ROLES = new Set([ROLES.WEREWOLF, ROLES.WOLF_CURSE]);
 
 // Roles with special night actions
 const NIGHT_ACTION_ROLES = new Set([
   ROLES.WEREWOLF,
+  ROLES.WOLF_CURSE,
   ROLES.SEER,
   ROLES.WITCH,
   ROLES.GUARD,
   ROLES.CUPID,
+  ROLES.MAD_SCIENTIST,
 ]);
 
 // ─── Phases ───────────────────────────────────────────────────────────────────
 const PHASES = {
-  WAITING: 'waiting',  // Before game starts
+  WAITING: 'waiting',
   NIGHT: 'night',
   DAY: 'day',
+  // Night
+  NIGHT_CUPID: 'night_cupid',
+  NIGHT_MAD_SCIENTIST: 'night_mad_scientist',
+  NIGHT_WOLF: 'night_wolf',
+  NIGHT_SEER: 'night_seer',
+  NIGHT_GUARD: 'night_guard',
+  NIGHT_WITCH: 'night_witch',
+  NIGHT_WOLF_CURSE: 'night_wolf_curse',
+  NIGHT_RESOLVE: 'night_resolve',
+  // Day
+  DAY_ANNOUNCE: 'day_announce',
+  DAY_DISCUSSION: 'day_discussion',
+  DAY_VOTING: 'day_voting',
+  DAY_MAYOR_VOTING: 'day_mayor_voting', // Phase bầu Trưởng Làng
+  DAY_RESOLVE: 'day_resolve',
+
   ENDED: 'ended',
 };
 
@@ -57,17 +79,21 @@ const EVENTS = {
 
   // Night actions
   WOLF_VOTE: 'wolf_vote',
+  WOLF_CURSE: 'wolf_curse',         // Sói nguyền biến target thành sói
   SEER_CHECK: 'seer_check',
   SEER_RESULT: 'seer_result',
   CUPID_SELECT: 'cupid_select',
   WITCH_ACTION: 'witch_action',
   GUARD_PROTECT: 'guard_protect',
+  SWAP_ROLES: 'swap_roles',         // Mad Scientist
   NIGHT_RESULT: 'night_result',
 
   // Day actions
   VOTE_PLAYER: 'vote_player',
   VOTE_UPDATE: 'vote_update',
   PLAYER_EXECUTED: 'player_executed',
+  HUNTER_TARGET: 'hunter_target',   // Hunter death trigger
+  CHIEF_TRANSFER: 'chief_transfer', // Village Chief transfers power
 
   // Chat
   SEND_MESSAGE: 'send_message',
@@ -96,6 +122,7 @@ const WIN_CONDITIONS = {
   VILLAGE: 'village',
   WOLF: 'wolf',
   LOVERS: 'lovers',
+  ANGEL: 'angel',   // Thiên sứ thắng sớm
 };
 
 // ─── Phase Durations (ms) ─────────────────────────────────────────────────────

@@ -24,10 +24,15 @@ const useGameStore = create((set, get) => ({
   setMyLover: (lover) => set({ myLover: lover }),
 
   // ─── Room ─────────────────────────────────────────────────────────────────
-  room: null,  // { id, name, phase, hostId, maxPlayers }
+  room: null,  // { id, name, phase, subPhase, hostId, maxPlayers, endsAt }
   setRoom: (room) => set({ room }),
   updateRoom: (patch) =>
-    set((state) => ({ room: state.room ? { ...state.room, ...patch } : null })),
+    set((state) => ({ 
+      room: state.room ? { ...state.room, ...patch } : (patch.id ? patch : null),
+      // Auto sync phase if in patch
+      phase: patch.phase !== undefined ? patch.phase : state.phase,
+      round: patch.round !== undefined ? patch.round : state.round,
+    })),
 
   // ─── Players ─────────────────────────────────────────────────────────────
   players: [],  // [{ id, name, alive, isHost, role? }]
@@ -84,6 +89,9 @@ const useGameStore = create((set, get) => ({
   setDayVoteSummary: (summary) => set({ dayVoteSummary: summary }),
   myDayVote: null,
   setMyDayVote: (id) => set({ myDayVote: id }),
+  // voterMap từ server — client tự filter myVote bằng socket.id
+  voterMap: {},
+  setVoterMap: (map) => set({ voterMap: map }),
 
   executedPlayer: null,
   setExecutedPlayer: (player) => set({ executedPlayer: player }),
@@ -119,6 +127,31 @@ const useGameStore = create((set, get) => ({
   showOverlay: (data) => set({ showPhaseOverlay: true, phaseOverlayData: data }),
   hideOverlay: () => set({ showPhaseOverlay: false, phaseOverlayData: null }),
 
+  // ─── Sync Logic (SINGLE SOURCE OF TRUTH) ──────────────────────────────────
+  syncRoomState: (data) => set((state) => ({
+    room: {
+      id: data.id,
+      name: data.name,
+      phase: data.phase,
+      subPhase: data.subPhase,
+      hostId: data.hostId,
+      chiefId: data.chiefId,
+      endsAt: data.endsAt,
+    },
+    players: data.players ?? state.players,
+    phase: data.phase ?? state.phase,
+    subPhase: data.subPhase ?? state.subPhase,
+    round: data.round ?? state.round,
+    myPlayer: data.myPlayer ?? state.myPlayer,
+    myRole: data.myPlayer?.role ?? state.myRole,
+    myLover: data.myPlayer?.isLover ? {
+      partnerId: data.myPlayer.loverId, // Lưu ý: backend gửi loverId trong myPlayer
+      partnerName: data.myPlayer.partnerName
+    } : null,
+    // Cập nhật timer trực tiếp từ server
+    phaseTimer: data.timeLeft ?? null,
+  })),
+
   // ─── Reset ────────────────────────────────────────────────────────────────
   reset: () =>
     set({
@@ -139,6 +172,7 @@ const useGameStore = create((set, get) => ({
       cupidTargets: null,
       nightActionDone: false,
       wolfVotes: {},
+      voterMap: {},
       dayDeaths: [],
       dayVoteSummary: [],
       myDayVote: null,

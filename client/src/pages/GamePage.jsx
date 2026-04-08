@@ -50,8 +50,12 @@ export default function GamePage() {
 
   // Local UI state
   const [showRoleReveal, setShowRoleReveal] = useState(false);
-  const [activeTab, setActiveTab] = useState('game'); // 'game' | 'chat' | 'players'
+  const [activeTab, setActiveTab] = useState('game');
   const [deathNotice, setDeathNotice] = useState(null);
+  const [timerEndsAt, setTimerEndsAt] = useState(null);
+  const [hunterPending, setHunterPending] = useState(false);
+  const [chiefPending, setChiefPending] = useState(false);
+  const [pendingTargets, setPendingTargets] = useState([]);
 
   // ─── Socket setup ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -63,15 +67,8 @@ export default function GamePage() {
       setShowRoleReveal(true);
     });
 
-    // Night phase
-    socket.on('night_started', ({ round: r, alivePlayers }) => {
-      setPhase('night');
-      setRound(r);
-      setPlayers(alivePlayers);
-      setNightActionDone(false);
-      showOverlay({ phase: 'night', round: r });
-      setCurrentChannel('public');
-    });
+    // Phase management is now handled globally in socket.js via 'phase_changed'
+    // This component only listens for role-specific or game-event events.
 
     // Night role-specific events
     socket.on('wolf_info', (info) => setWolfInfo(info));
@@ -113,23 +110,7 @@ export default function GamePage() {
       }
     });
 
-    // Day phase
-    socket.on('day_started', ({ round: r, deaths, alivePlayers, saved }) => {
-      setPhase('day');
-      setRound(r);
-      setDayDeaths(deaths || []);
-      setPlayers(alivePlayers.map((p) => ({ ...p, alive: true })));
-      // Also mark dead players
-      (deaths || []).forEach((d) => updatePlayer(d.id, { alive: false, role: d.role }));
-      showOverlay({ phase: 'day', round: r });
-      setCurrentChannel('public');
-
-      // Show death notice
-      if (deaths?.length > 0) {
-        setDeathNotice({ deaths, saved });
-        setTimeout(() => setDeathNotice(null), 6000);
-      }
-    });
+    // Phase-specific data is still received via these events
 
     socket.on('player_executed', ({ executed, noExecution }) => {
       setExecutedPlayer(executed || null);
@@ -146,25 +127,38 @@ export default function GamePage() {
       setTimeout(() => setLoverDiedEvent(null), 5000);
     });
 
-    socket.on('phase_timer', ({ remaining }) => setPhaseTimer(remaining));
+    // phase_timer is handled via endsAt in room state
+
+    // Hunter death trigger
+    socket.on('hunter_turn', ({ targets }) => {
+      setHunterPending(true);
+      setPendingTargets(targets);
+    });
+
+    // Village Chief transfer trigger
+    socket.on('chief_must_transfer', ({ alivePlayers: ap }) => {
+      setChiefPending(true);
+      setPendingTargets(ap);
+    });
+
+    // Wolf new member (cursed player)
+    socket.on('wolf_new_member', ({ id, name }) => {
+      addMessage({ id: Date.now(), channel: 'wolf', playerName: '🌀 Hệ thống', text: `${name} đã bị nguyền và gia nhập phe Sói!`, timestamp: Date.now() });
+    });
 
     // End game
-    socket.on('end_game', (result) => {
-      setGameResult(result);
+    socket.on('end_game', (result) => {      setGameResult(result);
       setPhase('ended');
     });
 
     // Chat
     socket.on('new_message', (msg) => addMessage(msg));
 
-    // Player updates
-    socket.on('player_left', ({ playerId, playerName }) => {
-      updatePlayer(playerId, { alive: false });
-    });
+    // Player updates handled via room_state
+    // socket.on('player_left', ...), socket.on('player_joined', ...) moved to room_state
 
     return () => {
       socket.off('assign_role');
-      socket.off('night_started');
       socket.off('wolf_info');
       socket.off('seer_turn');
       socket.off('seer_result');
@@ -174,15 +168,49 @@ export default function GamePage() {
       socket.off('you_are_lovers');
       socket.off('wolf_vote_resolved');
       socket.off('vote_update');
-      socket.off('day_started');
       socket.off('player_executed');
       socket.off('lover_died');
-      socket.off('phase_timer');
       socket.off('end_game');
       socket.off('new_message');
       socket.off('player_left');
+      socket.off('hunter_turn');
+      socket.off('chief_must_transfer');
+      socket.off('wolf_new_member');
     };
   }, []);
+
+  // ─── Death Announcements ───────────────────────────────────────────────────
+  useEffect(() => {
+    const result = room?.lastNightResult;
+    if (room?.subPhase === 'day_announce' && result) {
+      // Cập nhật danh sách người chết
+      setDayDeaths(result.killed || []);
+      
+      // Cập nhật trạng thái sống/chết cục bộ
+      result.killed?.forEach((d) => updatePlayer(d.id, { alive: false, role: d.role }));
+      
+      // Hiển thị thông báo chết (Death Notice)
+      if (result.killed?.length > 0 || result.saved?.length > 0) {
+        setDeathNotice({ deaths: result.killed, saved: result.saved });
+        setTimeout(() => setDeathNotice(null), 8000);
+      }
+    }
+  }, [room?.subPhase, room?.lastNightResult]);
+
+  // ─── Timer Synchronization ──────────────────────────────────────────────────
+  // Timer hiện tại được server cập nhật mỗi giây qua room_state -> gameStore.phaseTimer
+
+  // ─── Overlay Auto-trigger ──────────────────────────────────────────────────
+  useEffect(() => {
+    if (phase === 'night') {
+      showOverlay({ phase: 'night', round });
+      setNightActionDone(false);
+      setCurrentChannel('public');
+    } else if (phase === 'day') {
+      showOverlay({ phase: 'day', round });
+      setCurrentChannel('public');
+    }
+  }, [phase, round, showOverlay, setNightActionDone, setCurrentChannel]);
 
   // Determine available chat channels
   const getChatChannels = () => {
@@ -238,6 +266,20 @@ export default function GamePage() {
           navigate('/');
         }}
       />
+    );
+  }
+
+  // ─── Hunter Shot Modal ────────────────────────────────────────────────────
+  if (hunterPending) {
+    return (
+      <HunterModal targets={pendingTargets} onDone={() => { setHunterPending(false); setPendingTargets([]); }} />
+    );
+  }
+
+  // ─── Chief Transfer Modal ─────────────────────────────────────────────────
+  if (chiefPending) {
+    return (
+      <ChiefModal targets={pendingTargets} onDone={() => { setChiefPending(false); setPendingTargets([]); }} />
     );
   }
 
@@ -429,6 +471,80 @@ export default function GamePage() {
             <ChatBox availableChannels={getChatChannels()} />
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Hunter Modal ─────────────────────────────────────────────────────────────
+function HunterModal({ targets, onDone }) {
+  const [selected, setSelected] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const handleShoot = () => {
+    if (!selected) return;
+    setLoading(true);
+    socket.emit('hunter_target', { targetId: selected }, (res) => {
+      setLoading(false);
+      if (res?.success) onDone();
+    });
+  };
+  return (
+    <div style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, background: 'rgba(0,0,0,0.9)' }}>
+      <div className="glass" style={{ padding: 28, width: '100%', maxWidth: 400, textAlign: 'center' }}>
+        <div style={{ fontSize: '3rem', marginBottom: 12 }}>🏹</div>
+        <h2 style={{ fontFamily: 'var(--font-display)', marginBottom: 8, color: '#f59e0b' }}>Thợ Săn — Bạn đã chết!</h2>
+        <p style={{ color: 'var(--clr-text-muted)', marginBottom: 20, fontSize: '0.9rem' }}>Chọn 1 người để kéo chết theo bạn:</p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
+          {targets.map((t) => (
+            <button key={t.id} onClick={() => setSelected(t.id)}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: selected === t.id ? 'rgba(245,158,11,0.15)' : 'rgba(255,255,255,0.04)', border: `1px solid ${selected === t.id ? '#f59e0b' : 'var(--clr-border)'}`, borderRadius: 10, color: 'var(--clr-text)', cursor: 'pointer', width: '100%', textAlign: 'left' }}>
+              <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 700 }}>{t.name[0]?.toUpperCase()}</div>
+              <span style={{ flex: 1, fontWeight: 500 }}>{t.name}</span>
+              {selected === t.id && <span>🏹</span>}
+            </button>
+          ))}
+        </div>
+        <button className="btn btn-full" onClick={handleShoot} disabled={!selected || loading}
+          style={{ background: 'linear-gradient(135deg,#d97706,#f59e0b)', color: '#1c1200' }}>
+          {loading ? <span className="spinner" /> : '🏹 Bắn'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Chief Transfer Modal ──────────────────────────────────────────────────────
+function ChiefModal({ targets, onDone }) {
+  const [selected, setSelected] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const handleTransfer = () => {
+    if (!selected) return;
+    setLoading(true);
+    socket.emit('chief_transfer', { targetId: selected }, (res) => {
+      setLoading(false);
+      if (res?.success) onDone();
+    });
+  };
+  return (
+    <div style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, background: 'rgba(0,0,0,0.9)' }}>
+      <div className="glass" style={{ padding: 28, width: '100%', maxWidth: 400, textAlign: 'center' }}>
+        <div style={{ fontSize: '3rem', marginBottom: 12 }}>👑</div>
+        <h2 style={{ fontFamily: 'var(--font-display)', marginBottom: 8, color: '#fcd34d' }}>Trưởng Làng — Truyền quyền</h2>
+        <p style={{ color: 'var(--clr-text-muted)', marginBottom: 20, fontSize: '0.9rem' }}>Bạn đã chết. Chọn người kế nhiệm Trưởng Làng:</p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
+          {targets.map((t) => (
+            <button key={t.id} onClick={() => setSelected(t.id)}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: selected === t.id ? 'rgba(252,211,77,0.15)' : 'rgba(255,255,255,0.04)', border: `1px solid ${selected === t.id ? '#fcd34d' : 'var(--clr-border)'}`, borderRadius: 10, color: 'var(--clr-text)', cursor: 'pointer', width: '100%', textAlign: 'left' }}>
+              <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 700 }}>{t.name[0]?.toUpperCase()}</div>
+              <span style={{ flex: 1, fontWeight: 500 }}>{t.name}</span>
+              {selected === t.id && <span>👑</span>}
+            </button>
+          ))}
+        </div>
+        <button className="btn btn-full" onClick={handleTransfer} disabled={!selected || loading}
+          style={{ background: 'linear-gradient(135deg,#b45309,#fcd34d)', color: '#1c1200' }}>
+          {loading ? <span className="spinner" /> : '👑 Truyền quyền'}
+        </button>
       </div>
     </div>
   );

@@ -81,8 +81,7 @@ app.get('/api/room/:roomId', (req, res) => {
 const clientBuildPath = path.join(__dirname, '../client/dist');
 app.use(express.static(clientBuildPath));
 
-// Express 5 dùng pattern '/*' thay cho '{*splat}'
-app.get('/*', (req, res) => {
+app.get('/{*path}', (req, res) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io/')) {
     return res.status(404).json({ error: 'Not found' });
   }

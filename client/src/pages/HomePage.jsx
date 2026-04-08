@@ -1,25 +1,34 @@
 /**
  * HomePage — Create Room & Join Room
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import socket, { emitWhenConnected } from '../socket';
 import useGameStore from '../store/gameStore';
 
-// All available roles
 const ALL_ROLES = [
-  { id: 'Werewolf', icon: '🐺', label: 'Ma Sói', color: '#ef4444', desc: 'Giết dân mỗi đêm' },
-  { id: 'Seer',     icon: '🔮', label: 'Tiên Tri', color: '#06b6d4', desc: 'Xem bản chất người khác' },
-  { id: 'Witch',    icon: '🧙‍♀️', label: 'Phù Thủy', color: '#a855f7', desc: 'Bình cứu & bình độc' },
-  { id: 'Guard',    icon: '🛡️', label: 'Hiệp Sĩ', color: '#10b981', desc: 'Bảo vệ 1 người mỗi đêm' },
-  { id: 'Cupid',    icon: '💘', label: 'Thần Tình Yêu', color: '#ec4899', desc: 'Ghép đôi đêm đầu tiên' },
-  { id: 'Villager', icon: '👨‍🌾', label: 'Dân Làng', color: '#94a3b8', desc: 'Vote treo cổ ban ngày' },
+  { id: 'Werewolf',     icon: '🐺', label: 'Ma Sói',          color: '#ef4444', desc: 'Giết dân mỗi đêm', max: 99 },
+  { id: 'WolfCurse',   icon: '🌀', label: 'Sói Nguyền',       color: '#dc2626', desc: 'Nguyền 1 người thành sói (1 lần)', max: 1 },
+  { id: 'Seer',        icon: '🔮', label: 'Tiên Tri',          color: '#06b6d4', desc: 'Xem bản chất người khác', max: 1 },
+  { id: 'Witch',       icon: '🧙‍♀️', label: 'Phù Thủy',        color: '#a855f7', desc: 'Bình cứu & bình độc (mỗi đêm 1 bình)', max: 1 },
+  { id: 'Guard',       icon: '🛡️', label: 'Hiệp Sĩ',          color: '#10b981', desc: 'Bảo vệ 1 người mỗi đêm', max: 1 },
+  { id: 'Cupid',       icon: '💘', label: 'Thần Tình Yêu',    color: '#ec4899', desc: 'Ghép đôi đêm đầu tiên', max: 1 },
+  { id: 'Hunter',      icon: '🏹', label: 'Thợ Săn',           color: '#f59e0b', desc: 'Khi chết kéo theo 1 người', max: 1 },
+  { id: 'MadScientist',icon: '🧠', label: 'Bác Học Điên',     color: '#a3e635', desc: 'Hoán đổi role 2 người (1 lần)', max: 1 },
+  { id: 'VillageChief',icon: '👑', label: 'Trưởng Làng',      color: '#fcd34d', desc: 'Phiếu vote = 2, truyền quyền khi chết', max: 1 },
+  { id: 'Angel',       icon: '👼', label: 'Thiên Sứ',          color: '#e0f2fe', desc: 'Thắng nếu bị giết đêm 1 / treo cổ ngày 1', max: 1 },
+  { id: 'Villager',    icon: '👨‍🌾', label: 'Dân Làng',         color: '#94a3b8', desc: 'Vote treo cổ ban ngày', max: 99 },
 ];
 
 export default function HomePage() {
   const navigate = useNavigate();
-  const { setMyPlayer, setRoom, setPlayers } = useGameStore();
+  const { setMyPlayer, setRoom, setPlayers, reset } = useGameStore();
   const [tab, setTab] = useState('join'); // 'create' | 'join'
+
+  // Reset state when entering home
+  useEffect(() => {
+    reset();
+  }, [reset]);
 
   // ─── Join Form ─────────────────────────────────────────────────────────────
   const [joinData, setJoinData] = useState({ roomId: '', playerName: '' });
@@ -110,13 +119,39 @@ export default function HomePage() {
     });
   };
 
-  const updateRoleCount = (roleId, delta) => {
-    setRoleConfig((prev) =>
-      prev.map((r) =>
-        r.roleId === roleId ? { ...r, count: Math.max(0, r.count + delta) } : r
-      )
-    );
+  const increaseRole = (roleId) => {
+    const roleDef = ALL_ROLES.find(r => r.id === roleId);
+    if (!roleDef) return;
+
+    setRoleConfig((prev) => {
+      const existing = prev.find((r) => r.roleId === roleId);
+      if (existing) {
+        if (existing.count >= roleDef.max) return prev;
+        return prev.map((r) =>
+          r.roleId === roleId ? { ...r, count: r.count + 1 } : r
+        );
+      }
+      return [...prev, { roleId, count: 1 }];
+    });
   };
+
+  const decreaseRole = (roleId) => {
+    setRoleConfig((prev) => {
+      const existing = prev.find((r) => r.roleId === roleId);
+      if (!existing) return prev;
+      if (existing.count <= 1) {
+        return prev.filter((r) => r.roleId !== roleId);
+      }
+      return prev.map((r) =>
+        r.roleId === roleId ? { ...r, count: r.count - 1 } : r
+      );
+    });
+  };
+
+  // Sync maxPlayers with totalRoles
+  useEffect(() => {
+    setCreateData(prev => ({ ...prev, maxPlayers: totalRoles }));
+  }, [totalRoles]);
 
   return (
     <div style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
@@ -275,14 +310,15 @@ export default function HomePage() {
                       <div style={{ fontSize: '0.72rem', color: 'var(--clr-text-dim)' }}>{role.desc}</div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <button type="button" onClick={() => updateRoleCount(role.id, -1)}
+                      <button type="button" onClick={() => decreaseRole(role.id)}
                         className="btn btn-ghost" style={{ width: 30, height: 30, padding: 0, fontSize: '1rem', borderRadius: 8 }}
                         disabled={count === 0}>−</button>
                       <span style={{ minWidth: 20, textAlign: 'center', fontWeight: 700, fontSize: '0.95rem', color: count > 0 ? role.color : 'var(--clr-text-dim)' }}>
                         {count}
                       </span>
-                      <button type="button" onClick={() => updateRoleCount(role.id, 1)}
-                        className="btn btn-ghost" style={{ width: 30, height: 30, padding: 0, fontSize: '1rem', borderRadius: 8 }}>+</button>
+                      <button type="button" onClick={() => increaseRole(role.id)}
+                        className="btn btn-ghost" style={{ width: 30, height: 30, padding: 0, fontSize: '1rem', borderRadius: 8 }}
+                        disabled={count >= role.max}>+</button>
                     </div>
                   </div>
                 );
